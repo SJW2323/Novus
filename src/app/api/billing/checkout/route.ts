@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { stripe, TIERS, type Tier } from "@/lib/stripe";
+import { getStripe, TIERS, type Tier } from "@/lib/stripe";
 
 export async function POST(request: Request) {
   const { tier } = (await request.json()) as { tier?: Tier };
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   let customerId = existing?.stripe_customer_id;
 
   if (!customerId) {
-    const customer = await stripe.customers.create({
+    const customer = await getStripe().customers.create({
       email: user.email,
       metadata: { studentId: user.id },
     });
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
   const origin = new URL(request.url).origin;
 
-  const session = await stripe.checkout.sessions.create({
+  const session = await getStripe().checkout.sessions.create({
     mode: "subscription",
     customer: customerId,
     line_items: [{ price: TIERS[tier].priceId, quantity: 1 }],

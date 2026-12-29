@@ -1,6 +1,18 @@
 import Stripe from "stripe";
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+let client: Stripe | null = null;
+
+// Created on first use rather than when the file loads: the build imports
+// this module too, and must not fail just because the Stripe key isn't set
+// in that environment. A missing key then only breaks payments, clearly.
+export function getStripe(): Stripe {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) {
+    throw new Error("STRIPE_SECRET_KEY is not set. Add it in your hosting environment variables.");
+  }
+  client ??= new Stripe(key);
+  return client;
+}
 
 export type Tier = "bronze" | "silver" | "gold";
 
