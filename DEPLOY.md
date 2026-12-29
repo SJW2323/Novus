@@ -21,6 +21,45 @@ end, then repeat with live keys.
 5. Copy from **Project Settings > API**: the Project URL, the `anon` key and
    the `service_role` key. The service role key is secret.
 
+### Emails (needed before real students sign up)
+
+Supabase's built-in email sender is for testing only: it sends just a couple
+of emails an hour, and only to people on your Supabase team. Sign-up
+confirmations and password resets won't reach students without your own
+sender.
+
+1. Create a free account with an email sender such as Resend (resend.com),
+   add your domain, and follow its steps to verify it.
+2. In Supabase, **Authentication > Emails > SMTP Settings**: turn on
+   **Enable custom SMTP** and enter the sender's SMTP details. Use a sender
+   like `Novus <hello@YOUR-DOMAIN>`.
+3. Still under **Authentication > Emails**, open **Templates** and change the
+   link in two templates as below. This sends people to Novus's own
+   confirm page, where the link is only used when they press **Continue**.
+   That stops email apps that scan links from using them up ("link expired"),
+   and the links work in any browser.
+
+   **Reset password** template, replace the link with:
+
+   ```html
+   <h2>Reset your Novus password</h2>
+   <p>Press the button below to choose a new password. The link works once and lasts an hour.</p>
+   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Reset password</a></p>
+   <p>If you didn't ask for this, you can ignore this email.</p>
+   ```
+
+   **Confirm signup** template, replace the link with:
+
+   ```html
+   <h2>Welcome to Novus</h2>
+   <p>Confirm your email to start your free session.</p>
+   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/dashboard">Confirm email</a></p>
+   ```
+
+   These use the **Site URL** from step 3 above, so make sure it matches the
+   address you're testing on (`http://localhost:3000` when testing on your
+   laptop, your live address once deployed).
+
 ## 2. Anthropic
 
 Create an API key at console.anthropic.com and add some credit. Set a monthly
@@ -68,6 +107,9 @@ The **Admin** link then appears in the app's top bar.
 ## 7. Check it works
 
 - [ ] Sign up, confirm the email, and land on the dashboard.
+- [ ] Log out, use **Forgot password**, open the email and press
+      **Continue**: you can set a new password and log in with it. Try it
+      once with the link opened on your phone, too.
 - [ ] Start the free trial call: the tutor should greet you first, by name.
 - [ ] Talk over the tutor mid-sentence: it should stop and listen.
 - [ ] Pause mid-sentence for a second: it should wait, not jump in.

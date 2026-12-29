@@ -3,32 +3,7 @@
 import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-
-// Confirmation only ever establishes a session here - the signup form's
-// direct profile insert never runs when email confirmation is required,
-// since signUp() returns no session pre-confirmation. Bootstrap the row
-// here instead, from the metadata signUp stashed on the user.
-async function ensureProfileExists(supabase: ReturnType<typeof createClient>) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  const { data: existing } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (existing) return;
-
-  await supabase.from("profiles").insert({
-    id: user.id,
-    full_name: user.user_metadata?.full_name ?? null,
-    exam_board: user.user_metadata?.exam_board ?? "AQA",
-    referral_code: user.id.slice(0, 8),
-  });
-}
+import { ensureProfileExists } from "@/lib/ensure-profile";
 
 export default function AuthCallbackPage() {
   return (
@@ -48,6 +23,19 @@ function AuthCallbackHandler() {
 
     async function run() {
       const hashParams = new URLSearchParams(window.location.hash.slice(1));
+
+      // Supabase sends people back here with an error instead of a session
+      // when a link has expired or was already used. Send them somewhere
+      // they can get a fresh link, rather than a generic failure.
+      const linkError = hashParams.get("error_code") ?? searchParams.get("error_code");
+      if (linkError) {
+        router.replace(
+          next === "/reset-password"
+            ? "/forgot-password?error=link_expired"
+            : "/login?error=confirmation_failed",
+        );
+        return;
+      }
       const accessToken = hashParams.get("access_token");
       const refreshToken = hashParams.get("refresh_token");
       const code = searchParams.get("code");
