@@ -24,7 +24,8 @@ const description =
   "Novus is an AI tutor you talk to face-to-face, like a video call. It learns how you learn and adapts every session to help you master A-level Biology.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://novus-murex.vercel.app"),
+  // Used for link previews (e.g. when a Novus link is shared on social media).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://novustutor.com"),
   title: "Novus — Your A-Level Biology Tutor",
   description,
   openGraph: {

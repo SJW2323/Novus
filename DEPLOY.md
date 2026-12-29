@@ -13,8 +13,8 @@ end, then repeat with live keys.
    number order**, one at a time: `0001_init.sql` through
    `0011_stripe_statuses.sql`.
 3. **Authentication > URL Configuration**: set **Site URL** to your live
-   address (e.g. `https://novus.example`) and add
-   `https://YOUR-DOMAIN/auth/callback` under **Redirect URLs**. For local
+   address (`https://novustutor.com`) and add
+   `https://novustutor.com/auth/callback` under **Redirect URLs**. For local
    testing also add `http://localhost:3000/auth/callback`.
 4. **Authentication > Providers > Email**: keep **Confirm email** on for the
    live site.
@@ -32,7 +32,7 @@ sender.
    add your domain, and follow its steps to verify it.
 2. In Supabase, **Authentication > Emails > SMTP Settings**: turn on
    **Enable custom SMTP** and enter the sender's SMTP details. Use a sender
-   like `Novus <hello@YOUR-DOMAIN>`.
+   like `Novus <hello@mail.novustutor.com>`.
 3. Still under **Authentication > Emails**, open **Templates** and change the
    link in two templates as below. This sends people to Novus's own
    confirm page, where the link is only used when they press **Continue**.
@@ -58,7 +58,7 @@ sender.
 
    These use the **Site URL** from step 3 above, so make sure it matches the
    address you're testing on (`http://localhost:3000` when testing on your
-   laptop, your live address once deployed).
+   laptop, `https://novustutor.com` once live).
 
 ## 2. Anthropic
 
@@ -76,7 +76,7 @@ you want to use.
    each with a **monthly recurring** price: £20, £40 and £60. Copy each
    price ID (`price_...`).
 2. **Developers > Webhooks > Add endpoint**:
-   - URL: `https://YOUR-DOMAIN/api/billing/webhook`
+   - URL: `https://novustutor.com/api/billing/webhook`
    - Events: `checkout.session.completed`, `customer.subscription.created`,
      `customer.subscription.updated`, `customer.subscription.deleted`
    - Copy the signing secret (`whsec_...`).
