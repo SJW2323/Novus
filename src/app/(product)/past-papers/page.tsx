@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
+import { hasActivePlan } from "@/lib/stripe";
 import { PastPaperView, type PastPaperSummary } from "@/components/past-paper-view";
 
 export default async function PastPapersPage() {
@@ -17,7 +18,7 @@ export default async function PastPapersPage() {
     .eq("student_id", user.id)
     .maybeSingle();
 
-  const isGold = subscription?.status === "active" && subscription.tier === "gold";
+  const isGold = hasActivePlan(subscription) && subscription.tier === "gold";
 
   if (!isGold) {
     return (

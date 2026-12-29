@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/server";
 import { extractTopicName } from "@/lib/utils";
-import { TIERS, type Tier } from "@/lib/stripe";
+import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
 import { ReferralCard } from "@/components/referral-card";
 
 export default async function DashboardPage() {
@@ -35,23 +35,24 @@ export default async function DashboardPage() {
         .limit(5),
       supabase
         .from("subscriptions")
-        .select("tier, status, current_period_start")
+        .select("tier, status")
         .eq("student_id", user.id)
         .maybeSingle(),
     ]);
 
   const firstName = profile?.full_name?.split(" ")[0] ?? "there";
 
-  const isActive = subscription?.status === "active" && subscription.tier;
-  const tierConfig = isActive ? TIERS[subscription!.tier as Tier] : null;
+  const isActive = hasActivePlan(subscription);
+  const tierConfig = isActive ? TIERS[subscription.tier] : null;
 
   let sessionsThisPeriod = 0;
-  if (isActive && subscription!.current_period_start) {
+  if (isActive) {
     const { count } = await supabase
       .from("sessions")
       .select("id", { count: "exact", head: true })
       .eq("student_id", user.id)
-      .gte("started_at", subscription!.current_period_start);
+      .neq("status", "error")
+      .gte("started_at", sessionWindowStart());
     sessionsThisPeriod = count ?? 0;
   }
 
@@ -75,8 +76,8 @@ export default async function DashboardPage() {
         <p className="mt-6 text-sm text-muted-foreground">
           {tierConfig.label} plan ·{" "}
           {tierConfig.sessionsPerWeek === null
-            ? "unlimited sessions this week"
-            : `${sessionsThisPeriod} of ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} used this week`}
+            ? "unlimited sessions"
+            : `${sessionsThisPeriod} of ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} used in the last 7 days`}
         </p>
       ) : profile?.trial_used ? (
         <p className="mt-6 text-sm text-muted-foreground">

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generatePastPaper } from "@/lib/claude";
 import { extractTopicName } from "@/lib/utils";
+import { hasActivePlan } from "@/lib/stripe";
 
 export async function POST() {
   const supabase = await createClient();
@@ -23,7 +24,7 @@ export async function POST() {
     supabase.from("profiles").select("exam_board").eq("id", user.id).single(),
   ]);
 
-  if (subscription?.tier !== "gold" || subscription.status !== "active") {
+  if (!hasActivePlan(subscription) || subscription.tier !== "gold") {
     return NextResponse.json(
       { error: "Tailored past papers are a Gold plan feature.", code: "NOT_GOLD" },
       { status: 402 },

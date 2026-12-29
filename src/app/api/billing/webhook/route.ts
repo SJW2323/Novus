@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     const tier = priceId ? tierFromPriceId(priceId) : null;
     const item = subscription.items.data[0];
 
-    await admin.from("subscriptions").upsert(
+    const { error } = await admin.from("subscriptions").upsert(
       {
         student_id: studentId,
         stripe_customer_id: subscription.customer as string,
@@ -52,6 +52,9 @@ export async function POST(request: Request) {
       },
       { onConflict: "student_id" },
     );
+    // Throwing makes the handler answer 500, so Stripe retries the event
+    // instead of the student's plan silently going out of date.
+    if (error) throw new Error(`subscriptions upsert failed: ${error.message}`);
   }
 
   // Rewards the referrer with a bonus session the first time their
@@ -94,37 +97,42 @@ export async function POST(request: Request) {
       .eq("id", profile.referred_by);
   }
 
-  switch (event.type) {
-    case "checkout.session.completed": {
-      const session = event.data.object as Stripe.Checkout.Session;
-      if (session.subscription) {
-        const subscription = await stripe.subscriptions.retrieve(
-          session.subscription as string,
-        );
-        await syncSubscription(subscription);
+  try {
+    switch (event.type) {
+      case "checkout.session.completed": {
+        const session = event.data.object as Stripe.Checkout.Session;
+        if (session.subscription) {
+          const subscription = await stripe.subscriptions.retrieve(
+            session.subscription as string,
+          );
+          await syncSubscription(subscription);
+          const studentId = subscription.metadata?.studentId;
+          if (studentId) await rewardReferrerIfNeeded(studentId);
+        }
+        break;
+      }
+      case "customer.subscription.updated":
+      case "customer.subscription.created": {
+        await syncSubscription(event.data.object as Stripe.Subscription);
+        break;
+      }
+      case "customer.subscription.deleted": {
+        const subscription = event.data.object as Stripe.Subscription;
         const studentId = subscription.metadata?.studentId;
-        if (studentId) await rewardReferrerIfNeeded(studentId);
+        if (studentId) {
+          await admin
+            .from("subscriptions")
+            .update({ status: "canceled", updated_at: new Date().toISOString() })
+            .eq("student_id", studentId);
+        }
+        break;
       }
-      break;
+      default:
+        break;
     }
-    case "customer.subscription.updated":
-    case "customer.subscription.created": {
-      await syncSubscription(event.data.object as Stripe.Subscription);
-      break;
-    }
-    case "customer.subscription.deleted": {
-      const subscription = event.data.object as Stripe.Subscription;
-      const studentId = subscription.metadata?.studentId;
-      if (studentId) {
-        await admin
-          .from("subscriptions")
-          .update({ status: "canceled", updated_at: new Date().toISOString() })
-          .eq("student_id", studentId);
-      }
-      break;
-    }
-    default:
-      break;
+  } catch (err) {
+    console.error(`[billing/webhook] ${event.type} failed:`, err);
+    return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });

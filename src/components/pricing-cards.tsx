@@ -15,7 +15,7 @@ const TIER_COPY: Record<
     label: "Bronze",
     price: 20,
     sessions: "1 session / week",
-    blurb: "Try Novus out with a weekly check-in.",
+    blurb: "A weekly check-in to keep you on track.",
   },
   silver: {
     label: "Silver",
@@ -86,7 +86,7 @@ export function PricingCards({
             <p className="mt-6 text-3xl font-semibold">
               £{copy.price}
               <span className="text-base font-normal text-muted-foreground">
-                /week
+                /month
               </span>
             </p>
             <p className="mt-2 text-sm text-muted-foreground">{copy.sessions}</p>

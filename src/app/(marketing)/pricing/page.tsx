@@ -22,7 +22,7 @@ export default async function PricingPage() {
       .select("tier, status")
       .eq("student_id", user.id)
       .maybeSingle();
-    if (subscription?.status === "active") {
+    if (subscription?.status === "active" || subscription?.status === "trialing") {
       currentTier = subscription.tier as Tier;
     }
   }
@@ -34,8 +34,8 @@ export default async function PricingPage() {
           Pick a plan, start talking to Novus.
         </h1>
         <p className="mt-4 text-lg text-muted-foreground text-pretty">
-          All plans include the same tutor — the only difference is how often
-          you can talk to them each week. Cancel any time.
+          All plans include the same tutor. Pick how often you want to talk
+          each week. Billed monthly, cancel any time.
         </p>
       </div>
 

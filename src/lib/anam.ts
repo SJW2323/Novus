@@ -4,10 +4,22 @@ const ANAM_API_BASE = "https://api.anam.ai";
 // reply instead, pushed to the avatar via the client SDK's talk() method.
 const CUSTOM_BRAIN_LLM_ID = "CUSTOMER_CLIENT_V1";
 
+// How eagerly Anam decides the student has finished speaking (0-1, Anam's
+// default is 0.5). Students pause mid-sentence while they think about
+// biology, so lean towards waiting a little longer rather than cutting in.
+// The browser also briefly holds each finished line in case they carry on.
+const END_OF_SPEECH_SENSITIVITY = Number(process.env.ANAM_END_OF_SPEECH_SENSITIVITY ?? 0.35);
+
+// Anam ends a session after 60 seconds of silence by default. Working
+// through a question in your head can easily take longer than that.
+const SILENCE_BEFORE_SESSION_END_SECONDS = 300;
+
 export async function createAnamSessionToken({
   systemPrompt,
+  maxSessionLengthSeconds,
 }: {
   systemPrompt: string;
+  maxSessionLengthSeconds: number;
 }): Promise<string> {
   const avatarId = process.env.ANAM_AVATAR_ID;
   const voiceId = process.env.ANAM_VOICE_ID;
@@ -31,6 +43,12 @@ export async function createAnamSessionToken({
         voiceId,
         llmId: CUSTOM_BRAIN_LLM_ID,
         systemPrompt,
+        languageCode: "en",
+        maxSessionLengthSeconds,
+        voiceDetectionOptions: {
+          endOfSpeechSensitivity: END_OF_SPEECH_SENSITIVITY,
+          silenceBeforeSessionEndSeconds: SILENCE_BEFORE_SESSION_END_SECONDS,
+        },
       },
     }),
   });

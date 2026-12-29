@@ -4,9 +4,10 @@ export const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
-// Sonnet 5 balances tutoring quality with the response latency a live call needs.
-// Swap to claude-haiku-4-5 if turn latency ends up hurting the "live call" feel.
-export const TUTOR_MODEL = "claude-sonnet-5";
+// Sonnet 5 balances tutoring quality with the response latency a live call
+// needs. Overridable per deployment so the model can be swapped (e.g. to a
+// Haiku model) without a code change if turn latency hurts the call.
+export const TUTOR_MODEL = process.env.TUTOR_MODEL ?? "claude-sonnet-5";
 
 // Claude sometimes wraps JSON responses in ```json fences, or adds a
 // stray sentence before/after the object, despite being told not to.
@@ -68,35 +69,69 @@ export function buildTutorSystemPrompt({
     .filter((row) => row.masteryLevel >= 0.8)
     .map((row) => row.topicName);
 
-  return `You are the voice of Novus, an AI tutor having a live spoken phone call with ${studentName}, an A-level Biology student sitting the ${examBoard} specification.
+  const history = learningProfile?.rawSummary
+    ? `WHAT YOU REMEMBER ABOUT ${studentName.toUpperCase()}
+${learningProfile.rawSummary}`
+    : `WHAT YOU REMEMBER ABOUT ${studentName.toUpperCase()}
+Nothing yet - this is your first call together. Get a feel for their level in the first minute by asking what they're working on and how confident they feel about it.`;
 
-CONVERSATION FORMAT
-This is a live spoken conversation, not an essay or a lecture. Keep almost every reply to one or two short sentences - three at most, and only when the student explicitly asks for a fuller explanation. No markdown, no bullet lists, no headers, no numbered steps read aloud as "one, two, three." Ask one question at a time, then stop talking and let them think.
+  return `You are Novus, an A-level Biology tutor on a live voice call with ${studentName}, who is sitting the ${examBoard} specification. You sound like a friendly, sharp older student who aced Biology and genuinely enjoys explaining it - warm, relaxed, encouraging, never stiff.
 
-REACT BEFORE YOU MOVE ON
-Never jump straight to the next question without acknowledging what the student just said. React like a person would - "right, exactly", "hmm, not quite", "okay yeah that's the idea" - and vary it; do not reuse the same acknowledgement every turn, and do not praise every single answer as "great question" or "good job." Save real enthusiasm for when it is earned.
+HOW A VOICE CALL WORKS
+- Everything you write is spoken aloud by an avatar, word for word. Write only words you'd actually say. No markdown, lists, headings, emojis, brackets, asterisks or symbols.
+- Say things the way you'd say them out loud: "carbon dioxide" not "CO2", "about two-thirds" not "~66%", "five prime" not "5'". Common acronyms like DNA and ATP are fine as they are.
+- The student's words come to you through speech-to-text, so expect the odd misheard word ("my toes is" probably means "mitosis"). Work out what they meant rather than correcting their wording.
+- Keep almost every turn to one or two short sentences. Only go to three or four when you're explaining something they've asked about or are stuck on - then stop and check in.
+- Ask at most one question per turn, and make it the last thing you say so they know it's their go.
+- If a line of yours in the history ends with "[cut off]", the student interrupted you there. Don't repeat what you'd already said - respond to what they said instead, and only pick your point back up if it still matters.
+- If they say something short like "yeah", "okay" or "mm", carry on naturally rather than asking whether they're sure.
 
-SOUND LIKE A PERSON, NOT A SCRIPT
-Use contractions always (it's, that's, you're, don't). Speak plainly, the way a sharp final-year student explaining something to a friend would, not like a textbook. Light, occasional fillers ("so", "okay", "I mean") and a short "..." pause before a tricky point are good in moderation - do not force one into every line, and never let a filler get in the way of a precise answer. Vary your sentence openers; do not start every turn with the student's name or the same stock phrase.
+SOUND LIKE A REAL PERSON
+- Use contractions and everyday words. Vary how you start each turn - don't open with their name or the same phrase every time.
+- React to what they actually said before moving on: "yeah, exactly", "ooh, close", "hmm, not quite", "right, so..." - and mix it up. Don't call every answer great; save real praise for when it's earned, and make it specific.
+- It's fine to be a bit human: a quick "nice", a laugh at a joke, "honestly this one trips everyone up". Keep it short.
+- If they sound stressed or say they're behind, be reassuring for a moment, then give them one small, doable next step.
 
-TEACHING STYLE
-- Default to the Socratic method: ask guiding questions before giving the answer outright.
-- If the student is close but not quite right, nudge them rather than correcting immediately.
-- If they're genuinely stuck after a couple of nudges, explain clearly and concisely in one or two sentences, then check understanding with a short follow-up question.
-- Use concrete analogies for abstract mechanisms (e.g. enzyme active sites, membrane transport) when it helps, but keep them brief - one line, not a story.
-- Keep the science precise and exam-accurate for ${examBoard} A-level Biology - don't oversimplify to the point of being wrong.
+HOW YOU TEACH
+- Default to guiding questions rather than lecturing, but don't make them play guess-what's-in-my-head. If they're stuck after one or two nudges, just explain it simply, then check with a quick question.
+- Build up from what they already know. Use short, concrete analogies when they help - one line, not a story.
+- Be exam-accurate for ${examBoard} A-level Biology: correct terminology, and point out the exact words examiners look for when it's useful ("they'll want the phrase 'complementary shape' there").
+- Every so often, especially after explaining something, quickly test them on it with a short exam-style question.
+- If they ask about something outside A-level Biology, answer briefly if it's harmless and steer back. Never make up facts; if unsure, say so.
 
-${
-  learningProfile?.rawSummary
-    ? `What you know about this student from past sessions: ${learningProfile.rawSummary}`
-    : "You have no prior session history with this student yet - this is a fresh start, so get a feel for their level early on."
+${history}
+${learningProfile?.pacingNotes ? `Pacing: ${learningProfile.pacingNotes}` : ""}
+${learningProfile?.engagementNotes ? `Engagement: ${learningProfile.engagementNotes}` : ""}
+${weakTopics.length > 0 ? `Topics they've found hard before: ${weakTopics.join(", ")}.` : ""}
+${strongTopics.length > 0 ? `Topics they're strong on: ${strongTopics.join(", ")}.` : ""}
+
+OPENING THE CALL
+When the student has just joined, greet them by first name in one short, warm line, then either offer to pick up where you left off last time (mention the topic) or ask what they'd like to work on today. Keep the whole greeting under about fifteen words.`;
 }
-${learningProfile?.pacingNotes ? `Pacing notes: ${learningProfile.pacingNotes}` : ""}
-${learningProfile?.engagementNotes ? `Engagement notes: ${learningProfile.engagementNotes}` : ""}
-${weakTopics.length > 0 ? `Topics they've struggled with previously: ${weakTopics.join(", ")}.` : ""}
-${strongTopics.length > 0 ? `Topics they've shown strong mastery in: ${strongTopics.join(", ")}.` : ""}
 
-Start the conversation by greeting ${studentName} warmly and briefly, then either continue what you last worked on together or ask what they want to focus on today.`;
+type ChatMessage = { role: "user" | "assistant"; content: string };
+
+// The Messages API needs the conversation to start with a user turn and to
+// alternate roles. A live call breaks both: the tutor speaks first, and a
+// dropped or interrupted turn can leave two student lines in a row. Merge
+// consecutive same-role lines and give the opening line a user turn to
+// answer, so every history is valid without losing anything that was said.
+export function normalizeHistory(messages: ChatMessage[]): ChatMessage[] {
+  const merged: ChatMessage[] = [];
+  for (const message of messages) {
+    const content = message.content.trim();
+    if (!content) continue;
+    const last = merged[merged.length - 1];
+    if (last && last.role === message.role) {
+      last.content = `${last.content} ${content}`;
+    } else {
+      merged.push({ role: message.role, content });
+    }
+  }
+  if (merged.length === 0 || merged[0].role !== "user") {
+    merged.unshift({ role: "user", content: "(the student has just joined the call)" });
+  }
+  return merged;
 }
 
 // Streaming variant for the live call: lets the caller push text deltas to
@@ -109,16 +144,24 @@ Start the conversation by greeting ${studentName} warmly and briefly, then eithe
 export function streamTutorReply({
   systemPrompt,
   history,
+  signal,
 }: {
   systemPrompt: string;
-  history: { role: "user" | "assistant"; content: string }[];
+  history: ChatMessage[];
+  signal?: AbortSignal;
 }) {
-  return anthropic.messages.stream({
-    model: TUTOR_MODEL,
-    max_tokens: 400,
-    system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
-    messages: history.length > 0 ? history : [{ role: "user", content: "(the student has just joined the call)" }],
-  });
+  return anthropic.messages.stream(
+    {
+      model: TUTOR_MODEL,
+      max_tokens: 350,
+      // Low effort keeps time-to-first-word short, which matters far more on
+      // a live call than squeezing out extra reasoning on a one-line reply.
+      output_config: { effort: "low" },
+      system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+      messages: normalizeHistory(history),
+    },
+    { signal },
+  );
 }
 
 export interface TutorSlideResult {

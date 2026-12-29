@@ -138,7 +138,7 @@ export default function ProfilePage() {
 
       <Card className="mt-6 border-border/70 p-6">
         <h2 className="font-heading text-lg font-semibold">Billing</h2>
-        {subscription?.status === "active" ? (
+        {subscription?.status === "active" || subscription?.status === "trialing" ? (
           <>
             <p className="mt-1 text-sm text-muted-foreground">
               {TIER_LABELS[subscription.tier] ?? subscription.tier} plan · active

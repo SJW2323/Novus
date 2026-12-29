@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/server";
 import { FlashcardDeck } from "@/components/flashcard-deck";
+import { hasActivePlan } from "@/lib/stripe";
 
 export default async function FlashcardsPage() {
   const supabase = await createClient();
@@ -18,7 +19,7 @@ export default async function FlashcardsPage() {
     .eq("student_id", user.id)
     .maybeSingle();
 
-  const tier = subscription?.status === "active" ? subscription.tier : null;
+  const tier = hasActivePlan(subscription) ? subscription.tier : null;
 
   if (tier !== "silver" && tier !== "gold") {
     return (

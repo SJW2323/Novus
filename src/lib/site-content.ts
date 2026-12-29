@@ -19,7 +19,7 @@ export const CONTENT_FIELDS = [
     key: "pricing_bronze_blurb",
     label: "Bronze plan blurb",
     type: "text",
-    default: "Try Novus out with a weekly check-in.",
+    default: "A weekly check-in to keep you on track.",
   },
   {
     key: "pricing_silver_blurb",

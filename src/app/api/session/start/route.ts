@@ -1,11 +1,20 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildSystemPromptForStudent } from "@/lib/tutor-context";
 import { createAnamSessionToken } from "@/lib/anam";
-import { TIERS, type Tier } from "@/lib/stripe";
+import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
+import { finalizeStaleSessions } from "@/lib/finalize-session";
 
 export const TRIAL_SECONDS = 120;
+
+// Hard cap on a paid call's length on Anam's side, as a backstop for a tab
+// left open. Generous enough that no real lesson hits it.
+const PAID_SESSION_MAX_SECONDS = 60 * 60;
+
+// Leaves time for the after() clean-up below, which may summarise an old
+// call with Claude once the response has gone.
+export const maxDuration = 60;
 
 export async function POST() {
   const supabase = await createClient();
@@ -18,6 +27,11 @@ export async function POST() {
   }
 
   const admin = createAdminClient();
+
+  // Tidy up any earlier call that was never hung up properly, so it still
+  // updates the student's memory - after the response, so it never slows
+  // down connecting this call.
+  after(() => finalizeStaleSessions(admin, user.id));
 
   const { data: profile } = await admin
     .from("profiles")
@@ -42,14 +56,11 @@ export async function POST() {
   if (!usingBonusSession) {
     const { data: subscription } = await admin
       .from("subscriptions")
-      .select("tier, status, current_period_start")
+      .select("tier, status")
       .eq("student_id", user.id)
       .maybeSingle();
 
-    const hasActiveSubscription =
-      subscription && subscription.status === "active" && subscription.tier;
-
-    if (!hasActiveSubscription) {
+    if (!hasActivePlan(subscription)) {
       if (profile?.trial_used) {
         return NextResponse.json(
           {
@@ -83,19 +94,21 @@ export async function POST() {
 
       isTrial = true;
     } else {
-      const tierConfig = TIERS[subscription.tier as Tier];
+      const tierConfig = TIERS[subscription.tier];
 
-      if (tierConfig.sessionsPerWeek !== null && subscription.current_period_start) {
+      if (tierConfig.sessionsPerWeek !== null) {
+        // Calls that failed to connect don't use up the allowance.
         const { count } = await admin
           .from("sessions")
           .select("id", { count: "exact", head: true })
           .eq("student_id", user.id)
-          .gte("started_at", subscription.current_period_start);
+          .neq("status", "error")
+          .gte("started_at", sessionWindowStart());
 
         if ((count ?? 0) >= tierConfig.sessionsPerWeek) {
           return NextResponse.json(
             {
-              error: `You've used all ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} on your ${tierConfig.label} plan this week.`,
+              error: `You've used all ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} on your ${tierConfig.label} plan in the last 7 days. Your next one frees up soon, or upgrade for more.`,
               code: "LIMIT_REACHED",
             },
             { status: 402 },
@@ -119,7 +132,12 @@ export async function POST() {
   }
 
   try {
-    const sessionToken = await createAnamSessionToken({ systemPrompt });
+    const sessionToken = await createAnamSessionToken({
+      systemPrompt,
+      // A little headroom over the trial clock so the browser's own timer,
+      // which shows the "trial ended" screen, always fires first.
+      maxSessionLengthSeconds: isTrial ? TRIAL_SECONDS + 15 : PAID_SESSION_MAX_SECONDS,
+    });
     return NextResponse.json({
       sessionToken,
       sessionId: session.id,
