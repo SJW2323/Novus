@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateTutorSlide } from "@/lib/claude";
+import { validateSlide } from "@/lib/diagrams/validate";
 
 export async function POST(request: Request) {
-  const { sessionId, studentUtterance, tutorReply } = (await request.json()) as {
+  const { sessionId, studentUtterance, tutorReply, previousSlide } = (await request.json()) as {
     sessionId?: string;
     studentUtterance?: string;
     tutorReply?: string;
+    previousSlide?: unknown;
   };
 
   if (!sessionId || !tutorReply?.trim()) {
@@ -32,14 +34,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Session not found" }, { status: 404 });
   }
 
-  const slide = await generateTutorSlide({
-    studentUtterance: studentUtterance ?? "",
-    tutorReply,
-  });
+  try {
+    const decision = await generateTutorSlide({
+      studentUtterance: (studentUtterance ?? "").slice(0, 2000),
+      tutorReply: tutorReply.slice(0, 3000),
+      // Comes from the browser, so it's checked like anything else before
+      // it's shown to Claude.
+      previousSlide: validateSlide(previousSlide),
+    });
 
-  if (!slide) {
+    if (!decision) {
+      return NextResponse.json({ error: "Failed to generate slide" }, { status: 502 });
+    }
+    return NextResponse.json(decision);
+  } catch (err) {
+    console.error("[tutor/slide] failed:", err);
     return NextResponse.json({ error: "Failed to generate slide" }, { status: 502 });
   }
-
-  return NextResponse.json({ slide });
 }

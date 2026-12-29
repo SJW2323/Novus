@@ -11,7 +11,8 @@ import {
 } from "@anam-ai/js-sdk";
 import { Button } from "@/components/ui/button";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
-import { TutorSlidePanel, type TutorSlide } from "@/components/tutor-slide-panel";
+import { Whiteboard } from "@/components/whiteboard";
+import type { WhiteboardSlide } from "@/lib/diagrams/catalog";
 import { cn } from "@/lib/utils";
 
 const VIDEO_ELEMENT_ID = "novus-avatar-video";
@@ -43,7 +44,10 @@ export default function TutorPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [needsSubscription, setNeedsSubscription] = useState(false);
   const [trialSecondsLeft, setTrialSecondsLeft] = useState<number | null>(null);
-  const [slide, setSlide] = useState<TutorSlide | null>(null);
+  const [slide, setSlide] = useState<WhiteboardSlide | null>(null);
+  // The board's current contents, readable from inside the call's event
+  // handlers (which are set up once and would otherwise see a stale value).
+  const slideRef = useRef<WhiteboardSlide | null>(null);
 
   const clientRef = useRef<AnamClient | null>(null);
   const sessionIdRef = useRef<string | null>(null);
@@ -142,18 +146,38 @@ export default function TutorPage() {
       setPhase("listening");
     }
 
+    // Slide requests can finish out of order if turns come quickly; only
+    // the newest one is allowed to change the board.
+    let slideRequestCounter = 0;
+
     async function fetchSlide(sessionId: string, studentUtterance: string, tutorReply: string) {
+      const requestId = ++slideRequestCounter;
       try {
         const res = await fetch("/api/tutor/slide", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, studentUtterance, tutorReply }),
+          body: JSON.stringify({
+            sessionId,
+            studentUtterance,
+            tutorReply,
+            previousSlide: slideRef.current,
+          }),
         });
-        if (!res.ok) return;
-        const { slide } = (await res.json()) as { slide: TutorSlide };
-        setSlide(slide);
+        if (!res.ok || requestId !== slideRequestCounter) return;
+        const decision = (await res.json()) as
+          | { action: "keep" }
+          | { action: "clear" }
+          | { action: "show"; slide: WhiteboardSlide };
+        if (requestId !== slideRequestCounter) return;
+        if (decision.action === "show") {
+          slideRef.current = decision.slide;
+          setSlide(decision.slide);
+        } else if (decision.action === "clear") {
+          slideRef.current = null;
+          setSlide(null);
+        }
       } catch {
-        // the slide is a supplementary visual aid - failing silently is fine
+        // the whiteboard is a supplementary visual aid - failing silently is fine
       }
     }
 
@@ -415,9 +439,11 @@ export default function TutorPage() {
         : "Listening";
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 lg:flex-row lg:items-start">
-      <div className="min-w-0 flex-1 space-y-4">
-        <div className="relative overflow-hidden rounded-3xl border border-border/70 bg-card shadow-lg">
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6 lg:py-8">
+      {/* The call and the whiteboard side by side, at the same height, so
+          the student can watch the tutor and the diagram together. */}
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
+        <div className="relative flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-card shadow-lg">
           <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
             <div className="flex items-center gap-2 text-sm">
               <span
@@ -527,7 +553,10 @@ export default function TutorPage() {
           </div>
         </div>
 
-        {errorMessage && status === "live" && (
+        <Whiteboard slide={slide} className="aspect-[4/3] sm:aspect-video lg:aspect-auto lg:h-full" />
+      </div>
+
+      {errorMessage && status === "live" && (
           <p className="text-center text-sm text-destructive">{errorMessage}</p>
         )}
 
@@ -544,13 +573,6 @@ export default function TutorPage() {
             <div ref={transcriptEndRef} />
           </div>
         )}
-      </div>
-
-      {slide && (
-        <div className="w-full shrink-0 lg:sticky lg:top-8 lg:w-80">
-          <TutorSlidePanel slide={slide} />
-        </div>
-      )}
     </div>
   );
 }

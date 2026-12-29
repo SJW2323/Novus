@@ -127,6 +127,14 @@ function chromatidTransform(
   return { x, y, rotate, opacity, scale };
 }
 
+function initialChromatidProps(pairIndex: number, side: "A" | "B", progress: number) {
+  const { x, y, rotate, opacity, scale } = chromatidTransform(pairIndex, side, clamp01(progress));
+  return {
+    transform: `translate(${x} ${y}) rotate(${rotate}) scale(${scale})`,
+    style: { opacity },
+  };
+}
+
 // The SVG diagram itself, parameterized by a progress value in [0, 1]. Takes
 // any MotionValue<number> - a scroll-linked one (below, for the marketing
 // page) or a spring animated toward a target (for the conversation-driven
@@ -238,6 +246,11 @@ export function MitosisDiagram({ progress }: { progress: MotionValue<number> }) 
         (["A", "B"] as const).map((side) => (
           <g
             key={`${pairIndex}-${side}`}
+            // Start in the right place for the current progress: the
+            // listener above only fires on a change, so a diagram shown at
+            // a fixed stage would otherwise leave every chromatid piled up
+            // in the top-left corner.
+            {...initialChromatidProps(pairIndex, side, progress.get())}
             ref={(el) => {
               chromatidRefs.current[pairIndex * 2 + (side === "A" ? 0 : 1)] = el;
             }}

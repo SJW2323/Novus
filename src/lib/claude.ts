@@ -1,4 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { WhiteboardSlide } from "@/lib/diagrams/catalog";
+import { describeDiagramsForPrompt, validateSlide } from "@/lib/diagrams/validate";
 
 export const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -164,46 +166,83 @@ export function streamTutorReply({
   );
 }
 
-export interface TutorSlideResult {
-  heading: string;
-  bullets: string[];
-  diagram: "mitosis" | null;
-  diagramProgress: number;
-}
+// Cheap/fast model - this only turns one already-generated reply into a
+// visual aid, it doesn't need Sonnet's tutoring quality, and speed matters
+// here since the whiteboard should update close behind the spoken reply.
+const SLIDE_MODEL = process.env.SLIDE_MODEL ?? "claude-haiku-4-5-20251001";
 
-// Cheap/fast model - this only classifies one already-generated reply into a
-// short visual aid, it doesn't need Sonnet's tutoring quality, and speed
-// matters here since the slide should appear close behind the spoken reply.
-const SLIDE_MODEL = "claude-haiku-4-5-20251001";
+export type SlideDecision =
+  | { action: "keep" }
+  | { action: "clear" }
+  | { action: "show"; slide: WhiteboardSlide };
 
 export async function generateTutorSlide({
   studentUtterance,
   tutorReply,
+  previousSlide,
 }: {
   studentUtterance: string;
   tutorReply: string;
-}): Promise<TutorSlideResult | null> {
+  previousSlide: WhiteboardSlide | null;
+}): Promise<SlideDecision | null> {
   const response = await anthropic.messages.create({
     model: SLIDE_MODEL,
-    max_tokens: 300,
-    system: `You generate a short visual aid slide to accompany one turn of a live spoken A-level Biology tutoring conversation. Respond with ONLY valid JSON, no prose, no markdown fences:
+    max_tokens: 700,
+    system: `You run the whiteboard beside a live spoken A-level Biology tutoring call. After each tutor turn you decide what the whiteboard should show, so the student can see what the tutor is explaining. Respond with ONLY valid JSON, no prose, no markdown fences.
+
+Choose one action:
+{"action": "keep"} - the turn was chit-chat, a check-in, encouragement, or carries on the same point; leave the board as it is. Prefer this when nothing new would help - a board that changes every turn is distracting.
+{"action": "clear"} - the conversation has moved off biology content entirely.
+{"action": "show", "slide": {...}} - show something new, or update the current visual (e.g. light up a different part of the same diagram, or move the active step on).
+
+A slide is:
 {
-  "heading": string (a short 2-6 word title for what's currently being explained),
-  "bullets": string[] (2-4 very short bullet points or key terms/definitions from what the tutor just said - a few words each, not full sentences),
-  "diagram": "mitosis" | null (set to "mitosis" only if the reply is specifically about the stages of mitosis - interphase, prophase, metaphase, anaphase, telophase - otherwise null),
-  "diagramProgress": number between 0 and 1 (only meaningful when diagram is "mitosis": interphase ~0.05, prophase ~0.25, metaphase ~0.45, anaphase ~0.65, telophase ~0.9; otherwise 0)
-}`,
+  "heading": string (2-6 words naming what's being explained),
+  "keywords": string[] (0-3 key terms the student should remember, a few words each),
+  "visual": one of the visuals below, or null if text is enough
+}
+
+VISUALS (pick the one that best shows what the tutor just said):
+
+1. A hand-drawn diagram - use whenever one of these fits, since they're the most accurate:
+${describeDiagramsForPrompt()}
+   {"kind": "diagram", "id": "<id>", "highlight": ["<part id>", ...up to 4, the parts being talked about right now], "stage": "<stage>" (mitosis only)}
+
+2. A process in order: {"kind": "flow", "title": string, "steps": [{"label": string (2-5 words), "detail": string (optional, under 12 words)}] (2-6 steps), "active": index of the step being explained now}
+
+3. A process that loops: {"kind": "cycle", "title": string, "centre": string (optional, 1-3 words), "steps": [...] (3-6 steps, as above), "active": index}
+
+4. Comparing two things: {"kind": "compare", "columns": [string, string], "rows": [{"aspect": string, "a": string, "b": string}] (1-5 rows, cells under 10 words)}
+
+5. An equation: {"kind": "equation", "reactants": [string], "products": [string], "over": string (optional, e.g. an enzyme or condition), "note": string (optional)}
+
+RULES
+- Everything on the board must be exam-accurate A-level Biology. If you're not sure a detail is right, leave it out.
+- Only show what the tutor actually covered or is about to quiz on - don't add content they haven't mentioned yet.
+- When you're updating the current visual, keep everything else about it the same so it doesn't jump around.
+- Use correct terms and British spelling.`,
     messages: [
       {
         role: "user",
-        content: `Student said: ${studentUtterance}\nTutor just replied: ${tutorReply}`,
+        content: `Currently on the whiteboard: ${previousSlide ? JSON.stringify(previousSlide) : "nothing"}
+Student said: ${studentUtterance || "(nothing - the tutor opened the call)"}
+Tutor just said: ${tutorReply}`,
       },
     ],
   });
 
   const textBlock = response.content.find((block) => block.type === "text");
   const raw = textBlock && textBlock.type === "text" ? textBlock.text : "{}";
-  return parseJsonResponse<TutorSlideResult>(raw, "generateTutorSlide");
+  const parsed = parseJsonResponse<{ action?: string; slide?: unknown }>(raw, "generateTutorSlide");
+  if (!parsed) return null;
+
+  if (parsed.action === "keep") return { action: "keep" };
+  if (parsed.action === "clear") return { action: "clear" };
+  if (parsed.action === "show") {
+    const slide = validateSlide(parsed.slide);
+    return slide ? { action: "show", slide } : { action: "keep" };
+  }
+  return null;
 }
 
 export interface SessionSummaryResult {
