@@ -39,22 +39,16 @@ sender.
    That stops email apps that scan links from using them up ("link expired"),
    and the links work in any browser.
 
-   **Reset password** template, replace the link with:
+   Ready-made, branded templates are in `supabase/email-templates/`:
 
-   ```html
-   <h2>Reset your Novus password</h2>
-   <p>Press the button below to choose a new password. The link works once and lasts an hour.</p>
-   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Reset password</a></p>
-   <p>If you didn't ask for this, you can ignore this email.</p>
-   ```
+   | Supabase template | Subject | Paste in the contents of |
+   | --- | --- | --- |
+   | **Reset password** | Reset your Novus password | `reset-password.html` |
+   | **Confirm signup** | Confirm your email for Novus | `confirm-signup.html` |
 
-   **Confirm signup** template, replace the link with:
-
-   ```html
-   <h2>Welcome to Novus</h2>
-   <p>Confirm your email to start your free session.</p>
-   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/dashboard">Confirm email</a></p>
-   ```
+   For each one, set the **Subject**, switch the body to **Source** (HTML)
+   if there's a choice, delete what's there, paste the whole file in, and
+   **Save**.
 
    These use the **Site URL** from step 3 above, so make sure it matches the
    address you're testing on (`http://localhost:3000` when testing on your
