@@ -4,24 +4,27 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Tier } from "@/lib/stripe";
 
 const TIER_COPY: Record<
   Tier,
-  { label: string; price: number; sessions: string; blurb: string; featured?: boolean }
+  { label: string; price: number; sessions: string; blurb: string; features: string[]; featured?: boolean }
 > = {
   bronze: {
     label: "Bronze",
     price: 20,
     sessions: "1 session / week",
     blurb: "A weekly check-in to keep you on track.",
+    features: ["Live diagrams as Novus explains", "A quick quiz after every call", "Quizzes on any topic"],
   },
   silver: {
     label: "Silver",
     price: 40,
     sessions: "3 sessions / week",
     blurb: "Steady, regular tutoring through the term.",
+    features: ["Everything in Bronze", "Flashcards from your latest call", "Smart review of what's due"],
     featured: true,
   },
   gold: {
@@ -29,6 +32,7 @@ const TIER_COPY: Record<
     price: 60,
     sessions: "Unlimited sessions",
     blurb: "As much time with Novus as you want.",
+    features: ["Everything in Silver", "Flashcards from every call", "Practice papers built on your weak spots"],
   },
 };
 
@@ -89,11 +93,19 @@ export function PricingCards({
                 /month
               </span>
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">{copy.sessions}</p>
+            <p className="mt-2 text-sm font-medium">{copy.sessions}</p>
+            <ul className="mt-4 mb-8 flex-1 space-y-2 text-sm text-muted-foreground">
+              {copy.features.map((feature) => (
+                <li key={feature} className="flex gap-2">
+                  <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                  {feature}
+                </li>
+              ))}
+            </ul>
 
             <Button
               size="lg"
-              className="mt-8"
+              className="mt-auto"
               variant={copy.featured ? "default" : "outline"}
               disabled={loadingTier !== null || isCurrent}
               onClick={() => handleSelect(tier)}

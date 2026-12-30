@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { WhiteboardSlide } from "@/lib/diagrams/catalog";
 import { describeDiagramsForPrompt, validateSlide } from "@/lib/diagrams/validate";
+import { QUESTIONS_PER_QUIZ } from "@/lib/quiz";
 
 export const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -344,6 +345,50 @@ Known syllabus topics you can reference in topicName: ${knownTopics.join(", ")}.
 
   const parsed = parseJsonResponse<{ cards: GeneratedFlashcard[] }>(raw, "generateFlashcards");
   return parsed?.cards ?? [];
+}
+
+// Writes a short multiple-choice quiz, either on what a tutor call covered
+// or on a topic the student picked. Output is checked and shuffled by
+// validateQuizQuestions before anything is saved.
+export async function generateQuiz({
+  examBoard,
+  topicName,
+  transcript,
+  knownTopics,
+}: {
+  examBoard: string;
+  topicName?: string;
+  transcript?: { role: "user" | "assistant"; content: string }[];
+  knownTopics: string[];
+}): Promise<unknown[]> {
+  const source = transcript
+    ? `Transcript of the tutoring call to base the quiz on (only test what was actually covered):\n${transcript
+        .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content}`)
+        .join("\n")}`
+    : `Topic to quiz on: ${topicName}`;
+
+  const response = await anthropic.messages.create({
+    model: TUTOR_MODEL,
+    max_tokens: 2500,
+    system: `You write quick multiple-choice revision quizzes for A-level Biology students on the ${examBoard} specification. Respond with ONLY valid JSON, no prose, no markdown fences:
+{
+  "questions": [{
+    "question": string,
+    "options": [string, string, string, string],
+    "correctIndex": number (0-3, the index of the one correct option),
+    "explanation": string (1-2 sentences: why the answer is right, in mark-scheme language, and the misconception behind the most tempting wrong option),
+    "topicName": string (one of the known syllabus topics if any fits)
+  }]
+}
+Write exactly ${QUESTIONS_PER_QUIZ} questions. Make them exam-style and exam-accurate for ${examBoard} A-level Biology: precise terminology, no anthropomorphic wording, British spelling. Vary them: some recall, some application or data interpretation, at least one testing a common misconception. Exactly one option must be correct; the wrong options must be plausible but clearly wrong to a student who knows the content - no "all of the above", no trick wording, no options that are partly true. Keep each option under about 15 words.
+Known syllabus topics: ${knownTopics.join(", ")}.`,
+    messages: [{ role: "user", content: source }],
+  });
+
+  const textBlock = response.content.find((block) => block.type === "text");
+  const raw = textBlock && textBlock.type === "text" ? textBlock.text : "{}";
+  const parsed = parseJsonResponse<{ questions?: unknown[] }>(raw, "generateQuiz");
+  return parsed?.questions ?? [];
 }
 
 export interface PastPaperQuestion {

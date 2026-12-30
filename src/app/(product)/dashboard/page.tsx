@@ -56,6 +56,37 @@ export default async function DashboardPage() {
     sessionsThisPeriod = count ?? 0;
   }
 
+  // "Today's revision": cards due for review and the quiz from the latest call.
+  let dueCards = 0;
+  let latestQuiz: { id: string; topic_name: string | null; attempted: boolean } | null = null;
+  if (isActive) {
+    const [{ count: due }, { data: quiz }] = await Promise.all([
+      subscription.tier === "bronze"
+        ? Promise.resolve({ count: 0 })
+        : supabase
+            .from("flashcards")
+            .select("id", { count: "exact", head: true })
+            .eq("student_id", user.id)
+            .lte("due_at", new Date().toISOString()),
+      supabase
+        .from("quizzes")
+        .select("id, topic_name, quiz_attempts(id)")
+        .eq("student_id", user.id)
+        .eq("source", "session")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    dueCards = due ?? 0;
+    if (quiz) {
+      latestQuiz = {
+        id: quiz.id,
+        topic_name: quiz.topic_name,
+        attempted: Array.isArray(quiz.quiz_attempts) && quiz.quiz_attempts.length > 0,
+      };
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-6 py-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -93,6 +124,49 @@ export default async function DashboardPage() {
           <span className="font-medium text-foreground">Start a session</span>{" "}
           to try Novus, no card required.
         </p>
+      )}
+
+      {isActive && (
+        <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <Card className="flex items-center justify-between gap-4 border-border/70 p-5">
+            <div>
+              <p className="text-sm text-muted-foreground">Quick quiz</p>
+              <p className="mt-0.5 font-medium">
+                {latestQuiz
+                  ? latestQuiz.attempted
+                    ? `Retry: ${latestQuiz.topic_name ?? "your last call"}`
+                    : `New: ${latestQuiz.topic_name ?? "your last call"}`
+                  : "Test yourself on any topic"}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant={latestQuiz && !latestQuiz.attempted ? "default" : "outline"}
+              render={<Link href={latestQuiz && !latestQuiz.attempted ? `/quizzes/${latestQuiz.id}` : "/quizzes"} />}
+            >
+              {latestQuiz && !latestQuiz.attempted ? "Start" : "Quizzes"}
+            </Button>
+          </Card>
+          <Card className="flex items-center justify-between gap-4 border-border/70 p-5">
+            <div>
+              <p className="text-sm text-muted-foreground">Flashcards</p>
+              <p className="mt-0.5 font-medium">
+                {subscription.tier === "bronze"
+                  ? "On Silver and Gold plans"
+                  : dueCards > 0
+                    ? `${dueCards} card${dueCards === 1 ? "" : "s"} due today`
+                    : "All caught up"}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant={dueCards > 0 ? "default" : "outline"}
+              render={<Link href={subscription.tier === "bronze" ? "/pricing" : "/flashcards"} />}
+            >
+              {subscription.tier === "bronze" ? "Plans" : dueCards > 0 ? "Review" : "Open"}
+            </Button>
+          </Card>
+        </div>
       )}
 
       <div className="mt-10 grid gap-8 md:grid-cols-2">

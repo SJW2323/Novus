@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { summarizeSession, generateFlashcards, type LearningProfile } from "@/lib/claude";
+import { summarizeSession, generateFlashcards, generateQuiz, type LearningProfile } from "@/lib/claude";
+import { validateQuizQuestions } from "@/lib/quiz";
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -125,9 +126,30 @@ export async function finalizeSession(
     );
   }
 
-  const hasFlashcards =
-    (subscription?.status === "active" || subscription?.status === "trialing") &&
-    (subscription.tier === "silver" || subscription.tier === "gold");
+  const hasPlan = subscription?.status === "active" || subscription?.status === "trialing";
+  const hasFlashcards = hasPlan && (subscription.tier === "silver" || subscription.tier === "gold");
+
+  // A quick quiz on what the call covered, on every paid plan, made at the
+  // same time as the flashcards so both are ready on the dashboard.
+  const quizJob = hasPlan
+    ? generateQuiz({ examBoard: profile?.exam_board ?? "AQA", transcript, knownTopics })
+        .then(async (raw) => {
+          const questions = validateQuizQuestions(raw);
+          if (questions.length < 3) {
+            console.error("[finalizeSession] quiz had too few valid questions for", sessionId);
+            return;
+          }
+          const { error } = await admin.from("quizzes").insert({
+            student_id: studentId,
+            session_id: sessionId,
+            source: "session",
+            topic_name: summary.topicsCovered[0]?.topicName ?? null,
+            questions,
+          });
+          if (error) console.error("[finalizeSession] quiz insert failed:", error.message);
+        })
+        .catch((err) => console.error("[finalizeSession] quiz generation failed:", err))
+    : Promise.resolve();
 
   if (hasFlashcards) {
     const cards = await generateFlashcards({ transcript, knownTopics });
@@ -146,6 +168,8 @@ export async function finalizeSession(
       console.error("[finalizeSession] generateFlashcards returned 0 cards for", sessionId);
     }
   }
+
+  await quizJob;
 
   const { error: summaryError } = await admin.from("session_summaries").insert({
     session_id: sessionId,

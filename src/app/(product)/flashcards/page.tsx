@@ -50,7 +50,7 @@ export default async function FlashcardsPage() {
 
   let query = supabase
     .from("flashcards")
-    .select("id, front, back, topic_name")
+    .select("id, front, back, topic_name, box, due_at")
     .eq("student_id", user.id)
     .order("created_at", { ascending: false });
 
@@ -59,6 +59,7 @@ export default async function FlashcardsPage() {
   }
 
   const { data: cards } = await query;
+  const now = new Date().getTime();
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">
@@ -77,6 +78,8 @@ export default async function FlashcardsPage() {
               front: c.front,
               back: c.back,
               topicName: c.topic_name,
+              box: c.box ?? 0,
+              isDue: new Date(c.due_at).getTime() <= now,
             }))}
           />
         ) : (
