@@ -150,3 +150,6 @@ export function minutesBetween(start: string, end: string | null) {
   if (!end) return 0;
   return Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000));
 }
+
+export const gbpFormat = (n: number) =>
+  new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 2 }).format(n);

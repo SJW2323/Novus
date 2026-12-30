@@ -31,7 +31,7 @@ export const CONTENT_FIELDS = [
     key: "pricing_gold_blurb",
     label: "Gold plan blurb",
     type: "text",
-    default: "As much time with Novus as you want.",
+    default: "The most time with Novus: longer calls, most days.",
   },
 ] as const;
 

@@ -4,7 +4,9 @@ import { Card } from "@/components/ui/card";
 import { getAllResources } from "@/lib/resources";
 import { createClient } from "@/lib/supabase/server";
 import { extractTopicName } from "@/lib/utils";
-import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
+import { TIERS, hasActivePlan } from "@/lib/stripe";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { daysAgo, getUsageLimits, secondsUsedSince } from "@/lib/usage";
 import { ReferralCard } from "@/components/referral-card";
 
 export default async function DashboardPage() {
@@ -59,15 +61,16 @@ export default async function DashboardPage() {
   const isActive = hasActivePlan(subscription);
   const tierConfig = isActive ? TIERS[subscription.tier] : null;
 
-  let sessionsThisPeriod = 0;
+  // Call minutes used in the last 7 days, against the plan's weekly allowance.
+  let minutesUsed = 0;
+  let weeklyMinutes = 0;
   if (isActive) {
-    const { count } = await supabase
-      .from("sessions")
-      .select("id", { count: "exact", head: true })
-      .eq("student_id", user.id)
-      .neq("status", "error")
-      .gte("started_at", sessionWindowStart());
-    sessionsThisPeriod = count ?? 0;
+    const [limits, seconds] = await Promise.all([
+      getUsageLimits(createAdminClient()),
+      secondsUsedSince(supabase, user.id, daysAgo(7)),
+    ]);
+    weeklyMinutes = limits.tiers[subscription.tier].weeklyMinutes;
+    minutesUsed = Math.min(weeklyMinutes, Math.round(seconds / 60));
   }
 
   // "Today's revision": cards due for review and the quiz from the latest call.
@@ -120,9 +123,7 @@ export default async function DashboardPage() {
       {isActive && tierConfig ? (
         <p className="mt-6 text-sm text-muted-foreground">
           {tierConfig.label} plan ·{" "}
-          {tierConfig.sessionsPerWeek === null
-            ? "unlimited sessions"
-            : `${sessionsThisPeriod} of ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} used in the last 7 days`}
+          {`${weeklyMinutes - minutesUsed} of ${weeklyMinutes} call minutes left this week`}
         </p>
       ) : profile?.trial_used ? (
         <p className="mt-6 text-sm text-muted-foreground">

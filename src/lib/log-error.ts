@@ -22,3 +22,21 @@ export async function logError(
     // The table may not exist yet, or the database may be the thing that failed.
   }
 }
+
+// Like logError, but skips it if the same message was already logged and not
+// dealt with in the last few hours, so a repeating problem shows up once.
+export async function logErrorOnce(area: string, message: string, withinHours = 6, options: { detail?: unknown } = {}) {
+  try {
+    const { count } = await createAdminClient()
+      .from("error_events")
+      .select("id", { count: "exact", head: true })
+      .eq("area", area)
+      .eq("message", message.slice(0, 500))
+      .eq("resolved", false)
+      .gte("created_at", new Date(Date.now() - withinHours * 60 * 60 * 1000).toISOString());
+    if ((count ?? 0) > 0) return;
+  } catch {
+    // fall through and log
+  }
+  await logError(area, message, options);
+}

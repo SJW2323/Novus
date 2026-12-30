@@ -5,6 +5,8 @@ import { generatePastPaper } from "@/lib/claude";
 import { extractTopicName } from "@/lib/utils";
 import { hasActivePlan } from "@/lib/stripe";
 
+const PAPERS_PER_DAY = 3;
+
 export async function POST() {
   const supabase = await createClient();
   const {
@@ -28,6 +30,19 @@ export async function POST() {
     return NextResponse.json(
       { error: "Tailored past papers are a Gold plan feature.", code: "NOT_GOLD" },
       { status: 402 },
+    );
+  }
+
+  // Each paper is a large AI request, so cap how many a student makes a day.
+  const { count: madeToday } = await supabase
+    .from("past_papers")
+    .select("id", { count: "exact", head: true })
+    .eq("student_id", user.id)
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if ((madeToday ?? 0) >= PAPERS_PER_DAY) {
+    return NextResponse.json(
+      { error: `You've made ${PAPERS_PER_DAY} papers in the last day. Work through those first, then come back for a new one.`, code: "LIMIT_REACHED" },
+      { status: 429 },
     );
   }
 

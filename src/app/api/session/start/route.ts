@@ -3,15 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildSystemPromptForStudent } from "@/lib/tutor-context";
 import { createAnamSessionToken } from "@/lib/anam";
-import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
+import { hasActivePlan } from "@/lib/stripe";
 import { finalizeStaleSessions } from "@/lib/finalize-session";
-import { logError } from "@/lib/log-error";
+import { logError, logErrorOnce } from "@/lib/log-error";
+import { activeCallCount, getUsageLimits, paidCallAllowance, secondsUsedSince, startOfMonth } from "@/lib/usage";
 
 export const TRIAL_SECONDS = 120;
-
-// Hard cap on a paid call's length on Anam's side, as a backstop for a tab
-// left open. Generous enough that no real lesson hits it.
-const PAID_SESSION_MAX_SECONDS = 60 * 60;
 
 // Leaves time for the after() clean-up below, which may summarise an old
 // call with Claude once the response has gone.
@@ -34,98 +31,114 @@ export async function POST() {
   // down connecting this call.
   after(() => finalizeStaleSessions(admin, user.id));
 
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("bonus_sessions, trial_used")
-    .eq("id", user.id)
-    .maybeSingle();
+  const limits = await getUsageLimits(admin);
 
-  let usingBonusSession = false;
-  let isTrial = false;
+  // Site-wide safety limits first, before any allowance is used up.
+  const [monthSeconds, liveCalls] = await Promise.all([
+    secondsUsedSince(admin, null, startOfMonth()),
+    activeCallCount(admin),
+  ]);
+  const monthMinutes = monthSeconds / 60;
+  if (limits.monthlyMinuteBudget > 0 && monthMinutes >= limits.monthlyMinuteBudget) {
+    await logErrorOnce(
+      "usage",
+      `Calls are paused: this month's safety budget of ${limits.monthlyMinuteBudget} call minutes is used up. Raise it in Admin > Usage & limits.`,
+    );
+    return NextResponse.json(
+      {
+        error: "Calls with Novus are paused for a short while. Your quizzes, flashcards and notes all still work, and we'll have calls back soon.",
+        code: "PAUSED",
+      },
+      { status: 503 },
+    );
+  }
+  if (limits.monthlyMinuteBudget > 0 && monthMinutes >= limits.monthlyMinuteBudget * 0.8) {
+    after(() =>
+      logErrorOnce(
+        "usage",
+        `Heads up: ${Math.round(monthMinutes)} of this month's ${limits.monthlyMinuteBudget} call minutes are used (80%+). Calls stop at the limit.`,
+        24,
+      ),
+    );
+  }
+  if (liveCalls >= limits.maxConcurrentCalls) {
+    await logErrorOnce("usage", `A student couldn't start a call: all ${limits.maxConcurrentCalls} call slots were in use.`, 1);
+    return NextResponse.json(
+      { error: "Novus is with a lot of students right now. Try again in a few minutes.", code: "BUSY" },
+      { status: 503 },
+    );
+  }
 
-  if (profile && profile.bonus_sessions > 0) {
+  const [{ data: profile }, { data: subscription }] = await Promise.all([
+    admin.from("profiles").select("bonus_sessions, trial_used").eq("id", user.id).maybeSingle(),
+    admin.from("subscriptions").select("tier, status").eq("student_id", user.id).maybeSingle(),
+  ]);
+
+  // Uses one free bonus call (from referrals or the admin area), atomically.
+  async function claimBonus() {
+    if (!profile || profile.bonus_sessions <= 0) return false;
     const { data: consumed } = await admin
       .from("profiles")
       .update({ bonus_sessions: profile.bonus_sessions - 1 })
-      .eq("id", user.id)
+      .eq("id", user!.id)
       .eq("bonus_sessions", profile.bonus_sessions)
       .select("id")
       .maybeSingle();
-    usingBonusSession = !!consumed;
+    return !!consumed;
   }
 
-  if (!usingBonusSession) {
-    const { data: subscription } = await admin
-      .from("subscriptions")
-      .select("tier, status")
-      .eq("student_id", user.id)
-      .maybeSingle();
+  let isTrial = false;
+  let callSeconds: number;
 
-    if (!hasActivePlan(subscription)) {
-      if (profile?.trial_used) {
-        return NextResponse.json(
-          {
-            error: "Your free trial has been used. Subscribe to keep talking to Novus.",
-            code: "NO_SUBSCRIPTION",
-          },
-          { status: 402 },
-        );
-      }
-
-      // First-ever session for this account: a one-time, time-boxed free
-      // trial instead of an outright block. The update's WHERE clause makes
-      // this atomic against a double-submit racing to claim two trials.
-      const { data: claimed } = await admin
-        .from("profiles")
-        .update({ trial_used: true })
-        .eq("id", user.id)
-        .eq("trial_used", false)
-        .select("id")
-        .maybeSingle();
-
-      if (!claimed) {
-        return NextResponse.json(
-          {
-            error: "Your free trial has been used. Subscribe to keep talking to Novus.",
-            code: "NO_SUBSCRIPTION",
-          },
-          { status: 402 },
-        );
-      }
-
-      isTrial = true;
+  if (hasActivePlan(subscription)) {
+    // The plan's allowance first; a bonus call only once that's used up.
+    const allowance = await paidCallAllowance(admin, user.id, subscription.tier, limits);
+    if (allowance.ok) {
+      callSeconds = allowance.seconds;
+    } else if (await claimBonus()) {
+      callSeconds = limits.bonusCallMinutes * 60;
     } else {
-      const tierConfig = TIERS[subscription.tier];
-
-      if (tierConfig.sessionsPerWeek !== null) {
-        // Calls that failed to connect don't use up the allowance.
-        const { count } = await admin
-          .from("sessions")
-          .select("id", { count: "exact", head: true })
-          .eq("student_id", user.id)
-          .neq("status", "error")
-          .gte("started_at", sessionWindowStart());
-
-        if ((count ?? 0) >= tierConfig.sessionsPerWeek) {
-          return NextResponse.json(
-            {
-              error: `You've used all ${tierConfig.sessionsPerWeek} session${tierConfig.sessionsPerWeek === 1 ? "" : "s"} on your ${tierConfig.label} plan in the last 7 days. Your next one frees up soon, or upgrade for more.`,
-              code: "LIMIT_REACHED",
-            },
-            { status: 402 },
-          );
-        }
-      }
+      return NextResponse.json({ error: allowance.message, code: "LIMIT_REACHED" }, { status: 402 });
     }
+  } else if (await claimBonus()) {
+    callSeconds = limits.bonusCallMinutes * 60;
+  } else {
+    if (profile?.trial_used) {
+      return NextResponse.json(
+        { error: "Your free trial has been used. Subscribe to keep talking to Novus.", code: "NO_SUBSCRIPTION" },
+        { status: 402 },
+      );
+    }
+    // First-ever call for this account: a one-time, time-boxed free trial.
+    // The WHERE clause makes this atomic against a double-submit.
+    const { data: claimed } = await admin
+      .from("profiles")
+      .update({ trial_used: true })
+      .eq("id", user.id)
+      .eq("trial_used", false)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) {
+      return NextResponse.json(
+        { error: "Your free trial has been used. Subscribe to keep talking to Novus.", code: "NO_SUBSCRIPTION" },
+        { status: 402 },
+      );
+    }
+    isTrial = true;
+    callSeconds = TRIAL_SECONDS;
   }
 
   const systemPrompt = await buildSystemPromptForStudent(supabase, user.id);
 
-  const { data: session, error: sessionError } = await admin
-    .from("sessions")
-    .insert({ student_id: user.id, status: "active", system_prompt: systemPrompt })
-    .select("id")
-    .single();
+  const row = { student_id: user.id, status: "active", system_prompt: systemPrompt, allowed_seconds: callSeconds };
+  let { data: session, error: sessionError } = await admin.from("sessions").insert(row).select("id").single();
+  if (sessionError?.message.includes("allowed_seconds")) {
+    // Before the 0015 SQL has been run there's no allowed_seconds column yet.
+    // Anam still enforces the limit, so start the call without recording it.
+    const { allowed_seconds: _unused, ...withoutLimit } = row;
+    void _unused;
+    ({ data: session, error: sessionError } = await admin.from("sessions").insert(withoutLimit).select("id").single());
+  }
 
   if (sessionError || !session) {
     await logError("session/start", "Couldn't create the call record", { detail: sessionError?.message, studentId: user.id });
@@ -135,15 +148,17 @@ export async function POST() {
   try {
     const sessionToken = await createAnamSessionToken({
       systemPrompt,
-      // A little headroom over the trial clock so the browser's own timer,
-      // which shows the "trial ended" screen, always fires first.
-      maxSessionLengthSeconds: isTrial ? TRIAL_SECONDS + 15 : PAID_SESSION_MAX_SECONDS,
+      // Anam ends the call itself at the limit, so it can't run on (and cost
+      // money) even if the browser tab is left open. A little headroom so the
+      // browser's own timer, which says goodbye properly, fires first.
+      maxSessionLengthSeconds: callSeconds + 15,
     });
     return NextResponse.json({
       sessionToken,
       sessionId: session.id,
       isTrial,
       trialSeconds: isTrial ? TRIAL_SECONDS : undefined,
+      callSeconds,
     });
   } catch (err) {
     await admin.from("sessions").update({ status: "error" }).eq("id", session.id);

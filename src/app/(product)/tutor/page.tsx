@@ -23,7 +23,7 @@ const VIDEO_ELEMENT_ID = "novus-avatar-video";
 // what stops the tutor jumping in on half a thought.
 const MERGE_WINDOW_MS = 700;
 
-type CallStatus = "idle" | "connecting" | "live" | "ended" | "error" | "trial-ended";
+type CallStatus = "idle" | "connecting" | "live" | "ended" | "error" | "trial-ended" | "time-up";
 
 // What the tutor is doing right now, shown to the student so a short pause
 // reads as "thinking" rather than "broken".
@@ -54,6 +54,7 @@ export default function TutorPage() {
   const startedRef = useRef(false);
   const endedRef = useRef(false);
   const trialTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isTrialCall, setIsTrialCall] = useState(false);
   const trialIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -307,11 +308,12 @@ export default function TutorPage() {
           }
           throw new Error(body.error ?? "Failed to start session");
         }
-        const { sessionToken, sessionId, isTrial, trialSeconds } = (await res.json()) as {
+        const { sessionToken, sessionId, isTrial, trialSeconds, callSeconds } = (await res.json()) as {
           sessionToken: string;
           sessionId: string;
           isTrial?: boolean;
           trialSeconds?: number;
+          callSeconds?: number;
         };
         sessionIdRef.current = sessionId;
 
@@ -324,14 +326,19 @@ export default function TutorPage() {
           // sitting in silence until the student speaks.
           runTurn(client, sessionId, null);
 
-          if (isTrial && trialSeconds) {
-            setTrialSecondsLeft(trialSeconds);
+          // Every call has a time allowance (the trial's 2 minutes, or what's
+          // left of the plan's weekly minutes). Count it down and end the
+          // call cleanly when it runs out.
+          const limitSeconds = isTrial ? trialSeconds : callSeconds;
+          setIsTrialCall(!!isTrial);
+          if (limitSeconds) {
+            setTrialSecondsLeft(limitSeconds);
             trialIntervalRef.current = setInterval(() => {
               setTrialSecondsLeft((s) => (s !== null ? Math.max(0, s - 1) : s));
             }, 1000);
             trialTimeoutRef.current = setTimeout(() => {
-              endCall(false, "trial-ended");
-            }, trialSeconds * 1000);
+              endCall(false, isTrial ? "trial-ended" : "time-up");
+            }, limitSeconds * 1000);
           }
         });
 
@@ -343,7 +350,7 @@ export default function TutorPage() {
         });
 
         client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
-          setStatus((s) => (s === "ended" || s === "trial-ended" || s === "error" ? s : "ended"));
+          setStatus((s) => (s === "ended" || s === "trial-ended" || s === "time-up" || s === "error" ? s : "ended"));
           endCall(false);
         });
 
@@ -425,10 +432,15 @@ export default function TutorPage() {
     }
   }
 
-  const trialLabel =
+  // Time left on this call, shown in the header once it's under 10 minutes
+  // (always on the trial), so the end never comes as a surprise.
+  const clock =
     trialSecondsLeft !== null
-      ? ` · trial ${Math.floor(trialSecondsLeft / 60)}:${String(trialSecondsLeft % 60).padStart(2, "0")}`
+      ? `${Math.floor(trialSecondsLeft / 60)}:${String(trialSecondsLeft % 60).padStart(2, "0")}`
       : "";
+  const showClock = trialSecondsLeft !== null && (isTrialCall || trialSecondsLeft <= 600);
+  const trialLabel = showClock ? ` · ${isTrialCall ? "trial " : ""}${clock} left` : "";
+  const lowTime = trialSecondsLeft !== null && trialSecondsLeft <= 120 && !isTrialCall;
 
   const phaseLabel = muted
     ? "You're muted"
@@ -451,7 +463,7 @@ export default function TutorPage() {
                   "size-2 rounded-full",
                   status === "live"
                     ? "bg-primary"
-                    : status === "error" || status === "trial-ended"
+                    : status === "error" || status === "trial-ended" || status === "time-up"
                       ? "bg-destructive"
                       : "bg-muted-foreground",
                 )}
@@ -461,6 +473,7 @@ export default function TutorPage() {
                 {status === "live" && `Live with Novus${trialLabel}`}
                 {status === "ended" && "Call ended"}
                 {status === "trial-ended" && "Trial ended"}
+                {status === "time-up" && "Call time used"}
                 {status === "error" && "Couldn't connect"}
                 {status === "idle" && "Starting…"}
               </span>
@@ -495,7 +508,7 @@ export default function TutorPage() {
               playsInline
               className="h-full w-full object-cover"
             />
-            {status !== "live" && status !== "error" && status !== "trial-ended" && status !== "ended" && (
+            {status !== "live" && status !== "error" && status !== "trial-ended" && status !== "ended" && status !== "time-up" && (
               <div className="absolute inset-0 flex items-center justify-center bg-secondary/60 text-muted-foreground">
                 Connecting to your tutor…
               </div>
@@ -517,6 +530,22 @@ export default function TutorPage() {
                     View plans
                   </Button>
                 )}
+              </div>
+            )}
+            {lowTime && status === "live" && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+                <span className="rounded-full bg-background/85 px-3 py-1 text-xs font-medium text-foreground shadow">
+                  Under 2 minutes left on this call
+                </span>
+              </div>
+            )}
+            {status === "time-up" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-secondary/60 px-6 text-center">
+                <p className="font-heading text-xl font-semibold">That&apos;s this call&apos;s time</p>
+                <p className="max-w-xs text-sm text-muted-foreground">
+                  Novus has saved what you covered. Your quiz and flashcards from this call are on the way.
+                </p>
+                <Button render={<Link href="/dashboard" />}>Back to dashboard</Button>
               </div>
             )}
             {status === "trial-ended" && (
@@ -545,7 +574,7 @@ export default function TutorPage() {
               variant="destructive"
               size="icon"
               onClick={() => endCall(true)}
-              disabled={status === "ended" || status === "trial-ended"}
+              disabled={status === "ended" || status === "trial-ended" || status === "time-up"}
               aria-label="End call"
             >
               <PhoneOff className="size-4" />

@@ -35,25 +35,22 @@ export function sessionWindowStart(now = new Date()) {
 
 export const TIERS: Record<
   Tier,
-  { label: string; priceId: string; monthlyPrice: number; sessionsPerWeek: number | null }
+  { label: string; priceId: string; monthlyPrice: number }
 > = {
   bronze: {
     label: "Bronze",
     priceId: process.env.STRIPE_PRICE_BRONZE!,
     monthlyPrice: 20,
-    sessionsPerWeek: 1,
   },
   silver: {
     label: "Silver",
     priceId: process.env.STRIPE_PRICE_SILVER!,
     monthlyPrice: 40,
-    sessionsPerWeek: 3,
   },
   gold: {
     label: "Gold",
     priceId: process.env.STRIPE_PRICE_GOLD!,
     monthlyPrice: 60,
-    sessionsPerWeek: null,
   },
 };
 

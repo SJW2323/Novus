@@ -53,7 +53,8 @@ export async function POST(request: Request) {
   const [{ data: session }, { data: priorMessages }] = await Promise.all([
     supabase
       .from("sessions")
-      .select("id, student_id, status, system_prompt")
+      // "*" so this works before and after the allowed_seconds column exists.
+      .select("*")
       .eq("id", sessionId)
       .single(),
     supabase
@@ -69,6 +70,14 @@ export async function POST(request: Request) {
 
   if (session.status !== "active") {
     return NextResponse.json({ error: "This session has ended." }, { status: 409 });
+  }
+
+  // Past the call's time allowance (plus a short grace), no more AI replies:
+  // a tab that keeps the call open can't keep running up the bill.
+  const allowed = (session as { allowed_seconds?: number | null }).allowed_seconds ?? 3600;
+  const elapsed = (Date.now() - new Date(session.started_at as string).getTime()) / 1000;
+  if (elapsed > allowed + 60) {
+    return NextResponse.json({ error: "This call's time is up.", code: "TIME_UP" }, { status: 409 });
   }
 
   const allMessages = priorMessages ?? [];

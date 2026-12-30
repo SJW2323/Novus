@@ -10,19 +10,17 @@ import type { Tier } from "@/lib/stripe";
 
 const TIER_COPY: Record<
   Tier,
-  { label: string; price: number; sessions: string; blurb: string; features: string[]; featured?: boolean }
+  { label: string; price: number; blurb: string; features: string[]; featured?: boolean }
 > = {
   bronze: {
     label: "Bronze",
     price: 20,
-    sessions: "1 session / week",
     blurb: "A weekly check-in to keep you on track.",
     features: ["Live diagrams as Novus explains", "A quick quiz after every call", "Quizzes on any topic"],
   },
   silver: {
     label: "Silver",
     price: 40,
-    sessions: "3 sessions / week",
     blurb: "Steady, regular tutoring through the term.",
     features: ["Everything in Bronze", "Flashcards from your latest call", "Smart review of what's due"],
     featured: true,
@@ -30,8 +28,7 @@ const TIER_COPY: Record<
   gold: {
     label: "Gold",
     price: 60,
-    sessions: "Unlimited sessions",
-    blurb: "As much time with Novus as you want.",
+    blurb: "The most time with Novus: longer calls, most days.",
     features: ["Everything in Silver", "Flashcards from every call", "Practice papers built on your weak spots"],
   },
 };
@@ -40,10 +37,12 @@ export function PricingCards({
   isLoggedIn,
   currentTier,
   blurbs,
+  minutes,
 }: {
   isLoggedIn: boolean;
   currentTier: Tier | null;
   blurbs?: Partial<Record<Tier, string>>;
+  minutes: Record<Tier, { weekly: number; daily: number | null }>;
 }) {
   const router = useRouter();
   const [loadingTier, setLoadingTier] = useState<Tier | null>(null);
@@ -93,7 +92,10 @@ export function PricingCards({
                 /month
               </span>
             </p>
-            <p className="mt-2 text-sm font-medium">{copy.sessions}</p>
+            <p className="mt-2 text-sm font-medium">
+              {minutes[tier].weekly} minutes with Novus a week
+              {minutes[tier].daily ? ` (up to ${minutes[tier].daily} a day)` : ""}
+            </p>
             <ul className="mt-4 mb-8 flex-1 space-y-2 text-sm text-muted-foreground">
               {copy.features.map((feature) => (
                 <li key={feature} className="flex gap-2">
