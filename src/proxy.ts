@@ -3,8 +3,28 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED_PREFIXES = ["/dashboard", "/tutor", "/profile", "/flashcards", "/quizzes", "/past-papers", "/admin"];
 
+// Paths that work the same on admin.novustutor.com as on the main site.
+const ADMIN_HOST_PASSTHROUGH = ["/admin", "/api", "/login", "/auth", "/forgot-password", "/reset-password", "/_next", "/icon", "/apple-icon"];
+
+// admin.novustutor.com shows the back office: "/" is the admin home and
+// "/customers" is /admin/customers. Everything else is the normal site.
+function adminHostRewrite(request: NextRequest) {
+  const host = (request.headers.get("host") ?? "").toLowerCase();
+  if (!host.startsWith("admin.")) return null;
+  const { pathname } = request.nextUrl;
+  if (ADMIN_HOST_PASSTHROUGH.some((p) => pathname === p || pathname.startsWith(`${p}/`) || pathname.startsWith(`${p}.`))) {
+    return null;
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = pathname === "/" ? "/admin" : `/admin${pathname}`;
+  return url;
+}
+
 export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  const adminUrl = adminHostRewrite(request);
+  const pathname = adminUrl?.pathname ?? request.nextUrl.pathname;
+  const nextResponse = () => (adminUrl ? NextResponse.rewrite(adminUrl, { request }) : NextResponse.next({ request }));
+  let response = nextResponse();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,7 +36,7 @@ export async function proxy(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
+          response = nextResponse();
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options),
           );
@@ -29,13 +49,11 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isProtected = PROTECTED_PREFIXES.some((prefix) =>
-    request.nextUrl.pathname.startsWith(prefix),
-  );
+  const isProtected = PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
   if (isProtected && !user) {
     const redirectUrl = new URL("/login", request.url);
-    redirectUrl.searchParams.set("next", request.nextUrl.pathname);
+    redirectUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(redirectUrl);
   }
 

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildSystemPromptForStudent } from "@/lib/tutor-context";
 import { streamTutorReply } from "@/lib/claude";
+import { logError } from "@/lib/log-error";
 
 // Sessions aren't otherwise time-boxed once started (only the free trial has
 // a clock), so this is what stops a single session from becoming an
@@ -149,7 +150,7 @@ export async function POST(request: Request) {
         await claudeStream.done();
       } catch (err) {
         interrupted = abort.signal.aborted;
-        if (!interrupted) console.error("[tutor/turn] Claude stream error:", err);
+        if (!interrupted) await logError("tutor/turn", "Claude failed partway through a reply", { detail: err, studentId: user.id });
       }
 
       const reply = fullReply.trim();

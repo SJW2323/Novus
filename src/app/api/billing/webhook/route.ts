@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe, tierFromPriceId } from "@/lib/stripe";
+import { logError } from "@/lib/log-error";
 
 export async function POST(request: Request) {
   const body = await request.text();
@@ -127,11 +128,24 @@ export async function POST(request: Request) {
         }
         break;
       }
+      case "invoice.payment_failed": {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId = typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id;
+        const { data: sub } = customerId
+          ? await admin.from("subscriptions").select("student_id").eq("stripe_customer_id", customerId).maybeSingle()
+          : { data: null };
+        await logError(
+          "payments",
+          `A payment of £${(invoice.amount_due / 100).toFixed(2)} failed${invoice.customer_email ? ` for ${invoice.customer_email}` : ""}. Stripe will retry and email them.`,
+          { detail: { invoice: invoice.id, attempt: invoice.attempt_count }, studentId: sub?.student_id ?? null },
+        );
+        break;
+      }
       default:
         break;
     }
   } catch (err) {
-    console.error(`[billing/webhook] ${event.type} failed:`, err);
+    await logError("billing/webhook", `Couldn't process Stripe event ${event.type}; Stripe will retry`, { detail: err });
     return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 });
   }
 

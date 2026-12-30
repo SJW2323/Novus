@@ -47,6 +47,8 @@ export async function POST(request: Request) {
     mode: "subscription",
     customer: customerId,
     line_items: [{ price: TIERS[tier].priceId, quantity: 1 }],
+    // Shows a "promo code" box so codes from Admin > Discounts can be used.
+    allow_promotion_codes: true,
     success_url: `${origin}/dashboard?checkout=success`,
     cancel_url: `${origin}/pricing?checkout=cancelled`,
     metadata: { studentId: user.id, tier },

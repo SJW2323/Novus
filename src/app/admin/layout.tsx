@@ -1,58 +1,39 @@
-import Link from "next/link";
+import type { Metadata, Viewport } from "next";
 import { redirect } from "next/navigation";
-import { Home } from "lucide-react";
-import { requireAdmin } from "@/lib/admin";
+import { getAdminGate } from "@/lib/admin";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { AdminMfaGate } from "@/components/admin-mfa-gate";
+import { AdminSidebar } from "@/components/admin-sidebar";
 
-const LINKS = [
-  { href: "/admin", label: "Overview" },
-  { href: "/admin/customers", label: "Customers" },
-  { href: "/admin/content", label: "Content" },
-  { href: "/admin/resources", label: "Library" },
-];
+export const metadata: Metadata = {
+  title: "Novus Admin",
+  manifest: "/admin.webmanifest",
+  robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "Novus Admin", statusBarStyle: "black-translucent" },
+};
 
-export default async function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const admin = await requireAdmin();
-  if (!admin) redirect("/dashboard");
+export const viewport: Viewport = { themeColor: "#0b0f17" };
+
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const gate = await getAdminGate();
+  if (gate.state === "none") redirect("/dashboard");
+  if (gate.state !== "ok") return <AdminMfaGate mode={gate.state} email={gate.email} />;
+
+  let openErrors = 0;
+  try {
+    const { count } = await createAdminClient()
+      .from("error_events")
+      .select("id", { count: "exact", head: true })
+      .eq("resolved", false);
+    openErrors = count ?? 0;
+  } catch {
+    openErrors = 0;
+  }
 
   return (
-    <div className="flex min-h-full flex-1 flex-col">
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <div className="flex items-center gap-8">
-            <Link href="/admin" className="font-heading text-lg font-semibold">
-              Novus admin
-            </Link>
-            <nav className="flex items-center gap-6 text-sm text-muted-foreground">
-              {LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="transition-colors hover:text-foreground"
-                >
-                  {link.label}
-                </Link>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-5 text-sm text-muted-foreground">
-            <Link
-              href="/"
-              className="flex items-center gap-1.5 hover:text-foreground"
-            >
-              <Home className="size-4" />
-              View site
-            </Link>
-            <Link href="/dashboard" className="hover:text-foreground">
-              Back to app
-            </Link>
-          </div>
-        </div>
-      </header>
-      <main className="flex-1 bg-secondary/20">{children}</main>
+    <div className="flex min-h-full flex-1 flex-col bg-[#0d121b]">
+      <AdminSidebar name={gate.fullName ?? gate.email ?? "Admin"} openErrors={openErrors} />
+      <main className="flex-1 lg:pl-60">{children}</main>
     </div>
   );
 }

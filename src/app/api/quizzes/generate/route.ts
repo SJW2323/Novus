@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generateQuiz } from "@/lib/claude";
 import { hasActivePlan } from "@/lib/stripe";
 import { TOPIC_QUIZZES_PER_DAY, validateQuizQuestions } from "@/lib/quiz";
+import { logError } from "@/lib/log-error";
 
 export const maxDuration = 60;
 
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ quizId: quiz.id });
   } catch (err) {
-    console.error("[quizzes/generate] failed:", err);
+    await logError("quizzes/generate", "Couldn't write a quiz", { detail: err, studentId: user.id });
     return NextResponse.json({ error: "Couldn't write a quiz just now. Please try again." }, { status: 502 });
   }
 }

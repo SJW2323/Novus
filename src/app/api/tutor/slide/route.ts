@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateTutorSlide } from "@/lib/claude";
 import { validateSlide } from "@/lib/diagrams/validate";
+import { logError } from "@/lib/log-error";
 
 export async function POST(request: Request) {
   const { sessionId, studentUtterance, tutorReply, previousSlide } = (await request.json()) as {
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(decision);
   } catch (err) {
-    console.error("[tutor/slide] failed:", err);
+    await logError("tutor/slide", "Couldn't draw a whiteboard slide", { detail: err });
     return NextResponse.json({ error: "Failed to generate slide" }, { status: 502 });
   }
 }

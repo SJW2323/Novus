@@ -53,7 +53,9 @@ function LoginForm() {
       return;
     }
 
-    router.push(searchParams.get("next") ?? "/dashboard");
+    // Only follow on-site paths, so a crafted link can't send people elsewhere.
+    const next = searchParams.get("next");
+    router.push(next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/dashboard");
     router.refresh();
   }
 

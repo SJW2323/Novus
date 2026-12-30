@@ -5,6 +5,7 @@ import { buildSystemPromptForStudent } from "@/lib/tutor-context";
 import { createAnamSessionToken } from "@/lib/anam";
 import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
 import { finalizeStaleSessions } from "@/lib/finalize-session";
+import { logError } from "@/lib/log-error";
 
 export const TRIAL_SECONDS = 120;
 
@@ -127,7 +128,7 @@ export async function POST() {
     .single();
 
   if (sessionError || !session) {
-    console.error("[session/start] failed to create session row:", sessionError?.message);
+    await logError("session/start", "Couldn't create the call record", { detail: sessionError?.message, studentId: user.id });
     return NextResponse.json({ error: "Failed to create session" }, { status: 500 });
   }
 
@@ -146,7 +147,7 @@ export async function POST() {
     });
   } catch (err) {
     await admin.from("sessions").update({ status: "error" }).eq("id", session.id);
-    console.error("[session/start] Anam session token request failed:", err);
+    await logError("session/start", "The avatar service (Anam) didn't start the call", { detail: err, studentId: user.id });
     return NextResponse.json({ error: "Failed to start session" }, { status: 502 });
   }
 }

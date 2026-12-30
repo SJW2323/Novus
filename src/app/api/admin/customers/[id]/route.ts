@@ -17,6 +17,7 @@ export async function PATCH(
     status?: "active" | "canceled" | null;
     bonusSessionsDelta?: number;
     isAdmin?: boolean;
+    trialUsed?: boolean;
   };
 
   const VALID_TIERS = new Set(["bronze", "silver", "gold"]);
@@ -35,14 +36,26 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid isAdmin" }, { status: 400 });
   }
 
+  if (body.trialUsed !== undefined && typeof body.trialUsed !== "boolean") {
+    return NextResponse.json({ error: "Invalid trialUsed" }, { status: 400 });
+  }
+  if (body.isAdmin === false && studentId === admin.id) {
+    return NextResponse.json({ error: "You can't remove your own admin access." }, { status: 400 });
+  }
+
   const db = createAdminClient();
 
   if (body.tier !== undefined || body.status !== undefined) {
     const { data: existing } = await db
       .from("subscriptions")
-      .select("student_id")
+      .select("student_id, stripe_customer_id")
       .eq("student_id", studentId)
       .maybeSingle();
+
+    // A real Stripe subscription is changed in Stripe, or the two would drift apart.
+    if (existing && (existing as { stripe_customer_id?: string }).stripe_customer_id !== "admin_grant") {
+      return NextResponse.json({ error: "This plan is paid through Stripe. Change it in Stripe." }, { status: 409 });
+    }
 
     if (existing) {
       await db
@@ -75,6 +88,10 @@ export async function PATCH(
         bonus_sessions: Math.max(0, (profile?.bonus_sessions ?? 0) + body.bonusSessionsDelta),
       })
       .eq("id", studentId);
+  }
+
+  if (body.trialUsed !== undefined) {
+    await db.from("profiles").update({ trial_used: body.trialUsed }).eq("id", studentId);
   }
 
   if (body.isAdmin !== undefined) {

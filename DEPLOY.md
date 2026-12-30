@@ -72,7 +72,8 @@ you want to use.
 2. **Developers > Webhooks > Add endpoint**:
    - URL: `https://novustutor.com/api/billing/webhook`
    - Events: `checkout.session.completed`, `customer.subscription.created`,
-     `customer.subscription.updated`, `customer.subscription.deleted`
+     `customer.subscription.updated`, `customer.subscription.deleted`,
+     `invoice.payment_failed` (puts failed payments in Admin > Error log)
    - Copy the signing secret (`whsec_...`).
 3. **Settings > Billing > Customer portal**: turn it on so students can
    cancel or change plan themselves.
@@ -97,6 +98,19 @@ where id = (select id from auth.users where email = 'you@example.com');
 ```
 
 The **Admin** link then appears in the app's top bar.
+
+## 6b. The back office
+
+- Lives at `novustutor.com/admin`, and at `admin.novustutor.com` once that
+  domain is added in **Vercel > Project > Settings > Domains** (Vercel runs
+  the DNS, so it connects by itself).
+- The first visit asks you to scan a QR code with Google Authenticator; after
+  that every new login asks for the 6-digit code.
+- **Lost your phone?** In Supabase, open **SQL Editor** and run
+  `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'you@example.com');`
+  then log in again and scan a fresh QR code.
+- Discount codes are made in Stripe from Admin > Discounts; checkout shows a
+  "promo code" box automatically.
 
 ## 7. Check it works
 

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { summarizeSession, generateFlashcards, generateQuiz, type LearningProfile } from "@/lib/claude";
 import { validateQuizQuestions } from "@/lib/quiz";
+import { logError } from "@/lib/log-error";
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -179,7 +180,7 @@ export async function finalizeSession(
       summary.topicsCovered.map((t) => [t.topicName, t.masteryDelta]),
     ),
   });
-  if (summaryError) console.error("[finalizeSession] summary insert failed:", summaryError.message);
+  if (summaryError) await logError("finalizeSession", "Couldn't save the call summary", { detail: summaryError.message, studentId });
 
   return { ok: true };
 }
@@ -204,7 +205,7 @@ export async function finalizeStaleSessions(admin: SupabaseClient, studentId: st
     try {
       await finalizeSession(admin, session.id, studentId);
     } catch (err) {
-      console.error("[finalizeStaleSessions] failed for", session.id, err);
+      await logError("finalizeSession", "Couldn't wrap up an abandoned call", { detail: { session: session.id, err: String(err) } });
     }
   }
 }
