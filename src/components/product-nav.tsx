@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/tutor", label: "Talk to Novus" },
   { href: "/quizzes", label: "Quizzes" },
   { href: "/flashcards", label: "Flashcards" },
+  { href: "/resources", label: "Library" },
   { href: "/past-papers", label: "Past papers" },
   { href: "/profile", label: "Profile" },
 ];

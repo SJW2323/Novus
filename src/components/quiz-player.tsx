@@ -16,11 +16,13 @@ export function QuizPlayer({
   questions,
   topicName,
   canMakeAnother,
+  notes = {},
 }: {
   quizId: string;
   questions: QuizQuestion[];
   topicName: string | null;
   canMakeAnother: boolean;
+  notes?: Record<string, string>;
 }) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
@@ -116,6 +118,29 @@ export function QuizPlayer({
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
           {saving && <p className="mt-3 text-xs text-muted-foreground">Saving your result…</p>}
         </div>
+
+        {(() => {
+          const toRead = [...new Set(wrong.map(({ q }) => q.topicName ?? topicName))].filter(
+            (t): t is string => Boolean(t && notes[t]),
+          );
+          if (toRead.length === 0) return null;
+          return (
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5 text-sm">
+              <p className="font-medium">Brush up with the notes</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {toRead.map((t) => (
+                  <Link
+                    key={t}
+                    href={`/resources/${notes[t]}`}
+                    className="rounded-full border border-primary/40 px-3 py-1 text-primary hover:bg-primary/10"
+                  >
+                    {t}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {wrong.length > 0 && (
           <div className="space-y-3">

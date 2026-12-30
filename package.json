@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "build:resources": "node scripts/build-resources.mjs",
+    "prebuild": "node scripts/build-resources.mjs"
   },
   "dependencies": {
     "@anam-ai/js-sdk": "^4.20.0",
@@ -21,6 +23,8 @@
     "next": "16.3.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "shadcn": "^4.13.0",
     "stripe": "^22.3.2",
     "tailwind-merge": "^3.6.0",

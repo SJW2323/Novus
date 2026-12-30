@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { getAllResources } from "@/lib/resources";
 import { createClient } from "@/lib/supabase/server";
 import { extractTopicName } from "@/lib/utils";
 import { TIERS, hasActivePlan, sessionWindowStart } from "@/lib/stripe";
@@ -39,6 +40,19 @@ export default async function DashboardPage() {
         .eq("student_id", user.id)
         .maybeSingle(),
     ]);
+
+  // Link each tracked topic to its page in the revision library.
+  const notesByTopic: Record<string, string> = {};
+  if (profile?.exam_board && mastery) {
+    const library = await getAllResources();
+    for (const row of mastery) {
+      const name = extractTopicName(row.syllabus_topics);
+      const page = library.find(
+        (r) => r.category === "topic" && r.board === profile.exam_board && r.topic?.toLowerCase() === name.toLowerCase(),
+      );
+      if (page) notesByTopic[name] = page.slug;
+    }
+  }
 
   const firstName = profile?.full_name?.split(" ")[0] ?? "there";
 
@@ -182,7 +196,13 @@ export default async function DashboardPage() {
                 return (
                   <li key={i}>
                     <div className="flex items-center justify-between text-sm">
-                      <span>{topicName}</span>
+                      {notesByTopic[topicName] ? (
+                        <Link href={`/resources/${notesByTopic[topicName]}`} className="hover:text-primary hover:underline">
+                          {topicName}
+                        </Link>
+                      ) : (
+                        <span>{topicName}</span>
+                      )}
                       <span className="text-muted-foreground">{level}%</span>
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">

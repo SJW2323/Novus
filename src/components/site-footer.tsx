@@ -18,6 +18,9 @@ export function SiteFooter() {
           <Link href="/how-it-works" className="hover:text-foreground">
             How it works
           </Link>
+          <Link href="/resources" className="hover:text-foreground">
+            Revision library
+          </Link>
           <Link href="/subjects" className="hover:text-foreground">
             Biology syllabus
           </Link>
